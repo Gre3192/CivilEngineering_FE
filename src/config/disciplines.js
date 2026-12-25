@@ -31,6 +31,9 @@ import {
     Columns3,
     Box,
     FileText,
+    FolderOpen,
+    Sigma,
+    CircleDot,
 } from "lucide-react";
 
 import CadGeometryCanvas from "../components/CadGeometryCanvas";
@@ -57,6 +60,10 @@ import SteelBendingShearTool from "../components/steel/SteelBendingShearTool";
 import SteelBucklingTool from "../components/steel/SteelBucklingTool";
 import SteelBoltTool from "../components/steel/SteelBoltTool";
 import SteelWeldTool from "../components/steel/SteelWeldTool";
+import SteelStructureTool from "../components/steel/SteelStructureTool";
+import SteelClassTool from "../components/steel/SteelClassTool";
+import ProjectsTool from "../project/ProjectsTool";
+import MohrCircleTool from "../components/mechanics/MohrCircleTool";
 
 // Icona di riserva usata se una voce non ne specifica una valida.
 export const FALLBACK_ICON = Box;
@@ -83,9 +90,20 @@ export const DISCIPLINES = [
                 title: "Edificio",
                 tools: [
                     {
+                        id: "progetti",
+                        name: "Elenco progetti",
+                        project: true,
+                        description: "I progetti salvati o aperti con il programma: un clic apre il progetto e la sua struttura.",
+                        icon: FolderOpen,
+                        status: "ready",
+                        component: ProjectsTool,
+                    },
+                    {
                         id: "struttura",
                         name: "Struttura",
                         stickyHeader: true,   // titolo fisso in cima mentre scorre la pagina della trave
+                        project: true,        // salvato nel file di progetto (.cep): sidebar «Progetti»
+                        inSidebar: false,     // si entra dall'Elenco progetti (apertura di un progetto)
                         description:
                             "Piani, travi e pilastri dell'edificio: schema statico delle travi, reazioni, inviluppi di M e V anche traslati, sezioni da progettare e verificare in cascata.",
                         icon: Columns3,
@@ -207,8 +225,43 @@ export const DISCIPLINES = [
         },
         sections: [
             {
+                title: "Edificio",
+                tools: [
+                    {
+                        id: "progetti",
+                        name: "Elenco progetti",
+                        project: true,
+                        description: "I progetti salvati o aperti con il programma: un clic apre il progetto e la sua struttura.",
+                        icon: FolderOpen,
+                        status: "ready",
+                        component: ProjectsTool,
+                    },
+                    {
+                        id: "struttura",
+                        name: "Struttura",
+                        stickyHeader: true,   // titolo fisso in cima mentre scorre la pagina della trave
+                        project: true,        // salvato nel file di progetto (.cep): sidebar «Progetti»
+                        inSidebar: false,     // si entra dall'Elenco progetti (apertura di un progetto)
+                        description:
+                            "Piani, travi e pilastri in acciaio: schema statico con carichi distribuiti e concentrati, inviluppi, profili del sagomario o sezioni personalizzate, verifiche di classe, flessione, taglio, svergolamento, frecce e pilastri a presso-flessione.",
+                        icon: Columns3,
+                        status: "ready",
+                        component: SteelStructureTool,
+                    },
+                ],
+            },
+            {
                 title: "Membrature",
                 tools: [
+                    {
+                        id: "classificazione",
+                        name: "Classificazione sezione",
+                        description:
+                            "Classe della sezione (1–4) per flessione, compressione o presso-flessione: rapporti c/t, limiti e classe dei profili della serie.",
+                        icon: Shapes,
+                        status: "ready",
+                        component: SteelClassTool,
+                    },
                     {
                         id: "trazione-compressione",
                         name: "Trazione e compressione",
@@ -231,7 +284,7 @@ export const DISCIPLINES = [
                         id: "instabilita",
                         name: "Instabilità",
                         description:
-                            "Verifica di stabilità delle aste compresse (carico di punta).",
+                            "Carico di punta nei due piani: vincoli, lunghezze libere, schema della colonna con la deformata critica, χ e N_b,Rd.",
                         icon: Layers,
                         status: "ready",
                         component: SteelBucklingTool,
@@ -416,6 +469,39 @@ export const DISCIPLINES = [
             },
         ],
     },
+    {
+        id: "scienza-costruzioni",
+        name: "Scienza delle costruzioni",
+        tagline: "Stati di tensione e deformazione",
+        description:
+            "Strumenti di base della meccanica dei solidi: analisi dello stato tensionale e deformativo con i cerchi di Mohr.",
+        icon: Sigma,
+        accent: {
+            text: "text-violet-700",
+            bg: "bg-violet-50",
+            border: "border-violet-200",
+            ring: "ring-violet-500",
+            dot: "bg-violet-500",
+            gradient: "from-violet-500 to-violet-700",
+            softBg: "bg-violet-100",
+        },
+        sections: [
+            {
+                title: "Stato di tensione",
+                tools: [
+                    {
+                        id: "cerchi-mohr",
+                        name: "Cerchi di Mohr",
+                        description:
+                            "Stato piano (tensioni o deformazioni) e triassiale: tensioni principali, τmax, polo e giacitura ruotata.",
+                        icon: CircleDot,
+                        status: "ready",
+                        component: MohrCircleTool,
+                    },
+                ],
+            },
+        ],
+    },
 ];
 
 // --- Helper di lookup -------------------------------------------------------
@@ -458,4 +544,16 @@ export function countTools(discipline) {
         (total, section) => total + section.tools.length,
         0
     );
+}
+
+// Gruppi della sidebar: «Progetti» (strumenti che si salvano nel file di progetto,
+// es. la Struttura) e «Calcolatori» (strumenti di calcolo singoli), nell'ordine
+// della configurazione; i gruppi vuoti non compaiono.
+export function sidebarGroups(discipline) {
+    // strumenti fuori dalla sidebar (es. la Struttura, raggiunta dall'Elenco progetti)
+    const tools = discipline.sections.flatMap((s) => s.tools).filter((t) => t.inSidebar !== false);
+    return [
+        { title: "Progetti", tools: tools.filter((t) => t.project) },
+        { title: "Calcolatori", tools: tools.filter((t) => !t.project) },
+    ].filter((g) => g.tools.length);
 }

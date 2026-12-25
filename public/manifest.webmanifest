@@ -1,0 +1,25 @@
+{
+  "id": "/",
+  "name": "Ingegneria Civile Strutturale",
+  "short_name": "Ingegneria Civile",
+  "description": "Calcolo strutturale (NTC 2018): strutture in c.a. e acciaio, azioni, verifiche. Progetti salvati in file .cep sul computer.",
+  "lang": "it",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f1f5f9",
+  "theme_color": "#0f172a",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "file_handlers": [
+    {
+      "action": "/",
+      "accept": { "application/x-civil-engineering-project": [".cep"] },
+      "icons": [{ "src": "/icons/file-cep-256.png", "sizes": "256x256", "type": "image/png" }],
+      "launch_type": "single-client"
+    }
+  ]
+}

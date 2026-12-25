@@ -6,7 +6,13 @@
 // mare aperto) si sceglie nel pannello.
 import { useMemo, useState } from "react";
 import { AlertTriangle } from "lucide-react";
-import { windLoad, DEFAULT_WIND_INPUT, WIND_ZONES, WIND_ZONE_COLORS, TERRAIN_CATEGORIES, ROUGHNESS_CLASSES, allowedWindZones, exposureCategory, exposureFigure, figureCell } from "../../lib/actions/windLoad";
+import { windLoad, DEFAULT_WIND_INPUT, WIND_ZONES, WIND_ZONE_COLORS, TERRAIN_CATEGORIES, ROUGHNESS_CLASSES, allowedWindZones, exposureCategory, exposureFigure, figureCell, returnCoeff, terrainOf, exposureAt } from "../../lib/actions/windLoad";
+import { buildingAnalysis, vortex } from "../../lib/actions/windCirc";
+import { ctDetailed, ctSimplified, windProfile, naturalFrequency, structuralDamping, aeroDamping, cdDetailed } from "../../lib/actions/windCnr";
+import { BuildingInputs, BuildingResults } from "./wind/WindBuilding";
+import { CanopyInputs, CanopyResults, CircularInputs, CircularResults, BeamsInputs, BeamsResults, TowerInputs, TowerResults } from "./wind/WindOther";
+import { TopoInputs, TopoCard, DynamicInputs, DynamicCard, VortexInputs, VortexCard } from "./wind/WindResponse";
+import { Segmented } from "./wind/windUi";
 import { defaultWindZone } from "../../lib/actions/windMapZones";
 import { PROVINCES } from "../../lib/actions/italyProvincesMap";
 import { Card, CardTitle, ResultGrid, ResultRow, BigResult, NumberField, SelectField, InfoBox, Section, SectionsToolbar, fmt } from "./kit";
@@ -16,6 +22,86 @@ import ComuneSearch from "./ComuneSearch";
 import Tex from "../Tex";
 
 const texN = (v, d = 2) => fmt(v, d).replace(",", "{,}");
+
+// tipologie della Circolare 2019 §C3.3.8
+const TYPOLOGIES = [
+    { value: "building", label: "Edificio a pianta rettangolare" },
+    { value: "circular", label: "Edificio a pianta circolare / cupola" },
+    { value: "canopy", label: "Tettoia" },
+    { value: "beams", label: "Travi isolate o multiple" },
+    { value: "tower", label: "Torre o palo a traliccio" },
+    { value: "generic", label: "Superficie generica (c_p assegnato)" },
+];
+
+// c_t, c_e, q_p, v_m in funzione della quota; c_d; quote usate dalla tipologia
+function windContext(input, result, terrain) {
+    const tc = terrainOf(terrain);
+    const topo = { method: input.ctMode };
+    const ctData = (z) => {
+        const q = { type: input.relief, H: input.rH, Lu: input.rLu, Ld: input.rLd, x: input.rx, z: Math.max(z, tc.zmin) };
+        if (input.ctMode === "cnrD") return ctDetailed(q);
+        if (input.ctMode === "cnrS") return ctSimplified(q);
+        return { ct: input.ctMode === "manual" ? input.ct : 1 };
+    };
+    const ctAt = (z) => ctData(z).ct;
+    const ceAt = (z) => exposureAt(tc, z, ctAt(z));
+    const qpAt = (z) => result.qb * ceAt(z);
+    const prof = (z, vr = result.vr) => windProfile({ vr, kr: tc.kr, z0: tc.z0, zmin: tc.zmin, cat: tc.id, z, ct: ctAt(z) });
+    const vmAt = (z) => prof(z).vm;
+
+    // geometria e quote della tipologia
+    let geom = null, used, B = null;
+    if (input.typ === "building") {
+        B = buildingAnalysis(input);
+        geom = { b: B.g.b, h: B.g.hTop };
+        used = [B.g.b < B.g.hTop ? B.g.b : null, B.g.hTop, B.R.ze];
+    } else if (input.typ === "circular") {
+        geom = { b: input.cirD, h: input.cirH + (input.cirRoof === "dome" ? input.cirF : 0) };
+        used = [input.cirH, input.cirRoof === "dome" ? input.cirH + input.cirF / 2 : null];
+    } else if (input.typ === "canopy") used = [input.ch];
+    else if (input.typ === "beams") used = [input.bz];
+    else if (input.typ === "tower") used = [input.tz];
+    else used = [input.z];
+    if (input.vxOn) used.push(input.vxZ);
+    used = [...new Set(used.filter((z) => z !== null && z > 0).map((z) => Math.round(z * 100) / 100))].sort((a, b) => a - b);
+
+    // coefficiente dinamico
+    let cd = input.cdMode === "manual" ? input.cd : 1, D = null;
+    if (input.cdMode === "cnr") {
+        const b = geom?.b ?? input.cdB, h = geom?.h ?? input.cdH;
+        const ze = Math.max(0.6 * h, tc.zmin);
+        const P = prof(ze);
+        const fr = naturalFrequency(h, input.material);
+        const n = input.nMode === "manual" ? input.n1 : fr.low;
+        const xis = input.xiMode === "manual" ? input.xi : structuralDamping(h, input.material);
+        const cfX = B ? B.W.global[0].cpe[0] - B.W.global[2].cpe[0] : 0;
+        const xia = B ? aeroDamping({ cf: cfX, b, vm: P.vm, n, me: input.me }) : 0;
+        const xi = xis + xia;
+        const res = cdDetailed({ b, h, n, xi, vm: P.vm, Iv: P.Iv, Lv: P.Lv });
+        cd = res.cd;
+        D = {
+            b, h, ze, vm: P.vm, Iv: P.Iv, Lv: P.Lv, n, xis, xia, xi, res,
+            nNote: input.nMode === "manual" ? "assegnata" : `1/(${input.material === "steel" ? "0,024" : "0,018"}·h), Eq. I.${input.material === "steel" ? 5 : 4}`,
+            xiNote: `${input.xiMode === "manual" ? "ξ_s assegnato" : `Eq. I.${input.material === "steel" ? 30 : 29}${h < 30 ? " con h = 30 m" : ""}`}${xia > 0 ? `; ξ_a con c_fX = ${fmt(cfX, 2)} (Eq. I.33)` : B ? "; ξ_a trascurato (m_e = 0)" : "; ξ_a solo per gli edifici"}`,
+        };
+    }
+    if (input.ctMode === "cnrD" || input.ctMode === "cnrS") {
+        const d0 = ctData(used[0] ?? 10);
+        Object.assign(topo, { phi: d0.phi, Le: d0.Le, gamma: d0.gamma, covered: d0.covered ?? true });
+        topo.rows = used.map((z) => { const d = ctData(z); return { key: z, z: fmt(z, 2), s: fmt(d.s ?? 0, 3), beta: fmt(d.beta ?? 0, 3), ct: fmt(d.ct, 3) }; });
+    }
+
+    // distacco di vortici: v_m di progetto e con T_R decuplo
+    let V = null;
+    if (input.vxOn) {
+        const crL = returnCoeff(10 * (input.Tr || 50));
+        const vrL = result.vb * crL;
+        const vm = vmAt(input.vxZ), vml = prof(input.vxZ, vrL).vm;
+        V = { ...vortex({ shape: input.vxShape, b: input.vxB, n: input.vxN, m: input.vxM, xi: input.vxXi, vm, vml }), vm, vml, TrL: 10 * (input.Tr || 50) };
+    }
+    const zRef = used.length ? used[used.length - 1] : input.z;
+    return { tc, ctAt, ceAt, qpAt, vmAt, cd, D, topo, V, used, geom, zRef };
+}
 // la tabella della Fig. 3.3.2 per la zona del sito, con la casella usata
 function ExposureFigure({ zone, roughness, band }) {
     const fig = exposureFigure(zone);
@@ -55,7 +141,7 @@ export default function WindLoadTool() {
     const [input, setInput] = useState(DEFAULT_WIND_INPUT);
     const [mapOpen, setMapOpen] = useState(false);
     // sezioni richiudibili (come nel calcestruzzo)
-    const [open, setOpen] = useState({ sito: true, esposizione: true, coefficienti: true });
+    const [open, setOpen] = useState({ sito: true, esposizione: true, costruzione: true, topografia: false, dinamico: false, vortici: false });
     const toggle = (k) => () => setOpen((o) => ({ ...o, [k]: !o[k] }));
     const setAll = (v) => setOpen((o) => Object.fromEntries(Object.keys(o).map((k) => [k, v])));
     // categoria di esposizione: dalla Fig. 3.3.2 (zona, rugosità, distanza dalla
@@ -67,6 +153,9 @@ export default function WindLoadTool() {
     const result = useMemo(() => windLoad({ ...input, terrain }), [input, terrain]);
     const prov = PROVINCES.find((p) => p.sigla === input.province) ?? null;
     const zone = WIND_ZONES.find((z) => z.id === input.zone);
+    const ctx = result.ok ? windContext(input, result, terrain) : null;
+    const zRef = ctx ? (input.typ === "generic" ? input.z : ctx.zRef) : 0;
+    const pGen = ctx ? ctx.qpAt(input.z) * input.cp * ctx.cd : 0;
 
     const set = (f) => (v) => setInput((p) => ({ ...p, [f]: v }));
     const setN = (f) => (v) => setInput((p) => ({ ...p, [f]: Number(v) || 0 }));
@@ -188,19 +277,45 @@ export default function WindLoadTool() {
                     )}
                 </Section>
 
-                <Section title="Quota e coefficienti" open={open.coefficienti} onToggle={toggle("coefficienti")}>
-                    <div className="grid grid-cols-2 gap-3">
-                        <NumberField label="Quota z" unit="m" value={input.z} onChange={setN("z")} />
-                        <NumberField label="c_t (topografia)" value={input.ct} step="0.1" onChange={setN("ct")} />
-                        <NumberField label="c_p (pressione)" value={input.cp} step="0.1" onChange={setN("cp")} />
-                        <NumberField label="c_d (dinamico)" value={input.cd} step="0.1" onChange={setN("cd")} />
+                <Section title="Costruzione" open={open.costruzione} onToggle={toggle("costruzione")}>
+                    <div className="space-y-3">
+                        <SelectField label="Tipologia (Circolare 2019 §C3.3.8)" value={input.typ} onChange={set("typ")} options={TYPOLOGIES} />
+                        {input.typ === "building" && <BuildingInputs input={input} set={set} setN={setN} />}
+                        {input.typ === "circular" && <CircularInputs input={input} set={set} setN={setN} />}
+                        {input.typ === "canopy" && <CanopyInputs input={input} set={set} setN={setN} />}
+                        {input.typ === "beams" && <BeamsInputs input={input} set={set} setN={setN} />}
+                        {input.typ === "tower" && <TowerInputs input={input} set={set} setN={setN} />}
+                        {input.typ === "generic" && (
+                            <div className="grid grid-cols-2 gap-3">
+                                <NumberField label="Quota z" unit="m" value={input.z} onChange={setN("z")} />
+                                <NumberField label="c_p (pressione)" value={input.cp} step="0.1" onChange={setN("cp")} />
+                            </div>
+                        )}
                     </div>
+                </Section>
+
+                <Section title="Coefficiente di topografia c_t" open={open.topografia} onToggle={toggle("topografia")}
+                    right={<span className="text-[11px] font-semibold text-slate-500">c<sub>t</sub>({fmt(zRef, 1)} m) = {ctx ? fmt(ctx.ctAt(zRef), 3) : "–"}</span>}>
+                    <TopoInputs input={input} set={set} setN={setN} />
+                </Section>
+
+                <Section title="Coefficiente dinamico c_d" open={open.dinamico} onToggle={toggle("dinamico")}
+                    right={<span className="text-[11px] font-semibold text-slate-500">c<sub>d</sub> = {ctx ? fmt(ctx.cd, 3) : "–"}</span>}>
+                    <DynamicInputs input={input} set={set} setN={setN} geomAuto={ctx?.geom ?? null} />
+                </Section>
+
+                <Section title="Distacco di vortici" open={open.vortici} onToggle={toggle("vortici")}
+                    right={<Segmented value={input.vxOn ? "on" : "off"} onChange={(v) => set("vxOn")(v === "on")} options={[["off", "No"], ["on", "Sì"]]} />}>
+                    {input.vxOn ? <VortexInputs input={input} set={set} setN={setN} /> : <p className="text-[11px] text-slate-400">Per strutture snelle di forma cilindrica (ciminiere, torri, pali, elementi di travature): attiva il controllo.</p>}
                 </Section>
             </div>
 
             {/* -------- risultati -------- */}
             <div className="space-y-4">
-                <BigResult title="Pressione del vento p" value={fmt(result.p, 0)} unit="N/m²" note={`= ${fmt(result.p / 1000, 3)} kN/m² · p = q_r · c_e · c_p · c_d`} />
+                {input.typ === "generic"
+                    ? <BigResult title="Pressione del vento p" value={fmt(pGen / 1000, 3)} unit="kN/m²" note={`p = q_r · c_e · c_p · c_d a z = ${fmt(input.z, 2)} m`} />
+                    : <BigResult title="Pressione cinetica di picco q_p" value={ctx ? fmt(ctx.qpAt(zRef) / 1000, 3) : "–"} unit="kN/m²"
+                        note={ctx ? `q_p = q_r · c_e(z) a z = ${fmt(zRef, 2)} m · c_d = ${fmt(ctx.cd, 3)}` : ""} />}
                 <Card>
                     <CardTitle>Velocità e pressione cinetica</CardTitle>
                     <ResultGrid>
@@ -209,22 +324,34 @@ export default function WindLoadTool() {
                         <ResultRow label="c_r (ritorno)" value={fmt(result.cr, 3)} />
                         <ResultRow label="v_r (riferimento)" value={fmt(result.vr, 2)} unit="m/s" />
                         <ResultRow label="q_r" value={fmt(result.qb, 0)} unit="N/m²" strong />
-                        <ResultRow label="c_e(z)" value={fmt(result.ce, 3)} strong />
+                        {ctx && <ResultRow label={`c_e(${fmt(zRef, 2)} m)`} value={fmt(ctx.ceAt(zRef), 3)} strong />}
                     </ResultGrid>
-                    {zone && result.ok && (
+                    {zone && ctx && (
                         <div className="mt-3 space-y-1 overflow-x-auto rounded-xl bg-slate-50 px-3 py-2 text-[13px]">
                             <Tex display>{caTex}</Tex>
                             <Tex display>{String.raw`v_b=v_{b,0}\,c_a=${zone.vb0}\cdot${texN(result.ca, 3)}=${texN(result.vb, 2)}\ \text{m/s}`}</Tex>
                             <Tex display>{String.raw`q_r=\tfrac12\,\rho\,v_r^2=\tfrac12\cdot1{,}25\cdot${texN(result.vr, 2)}^2=${texN(result.qb, 0)}\ \text{N/m}^2`}</Tex>
-                            <Tex display>{String.raw`p=q_r\,c_e\,c_p\,c_d=${texN(result.qb, 0)}\cdot${texN(result.ce, 3)}\cdot${texN(input.cp)}\cdot${texN(input.cd)}=${texN(result.p, 0)}\ \text{N/m}^2`}</Tex>
+                            <Tex display>{String.raw`c_e(z)=k_r^2\,c_t\ln\tfrac{z}{z_0}\left[7+c_t\ln\tfrac{z}{z_0}\right]=${texN(ctx.ceAt(zRef), 3)}\quad(z=${texN(zRef, 2)}\ \text{m},\ c_t=${texN(ctx.ctAt(zRef), 3)})`}</Tex>
+                            {input.typ === "generic"
+                                ? <Tex display>{String.raw`p=q_r\,c_e\,c_p\,c_d=${texN(result.qb, 0)}\cdot${texN(ctx.ceAt(input.z), 3)}\cdot${texN(input.cp)}\cdot${texN(ctx.cd, 3)}=${texN(pGen, 0)}\ \text{N/m}^2`}</Tex>
+                                : <Tex display>{String.raw`p=q_r\,c_e(z_e)\,c_p\,c_d\qquad(\text{c}_p\ \text{per zona nelle tabelle})`}</Tex>}
                         </div>
                     )}
                 </Card>
+                {ctx && input.typ === "building" && <BuildingResults input={input} ctx={ctx} />}
+                {ctx && input.typ === "circular" && <CircularResults input={input} ctx={ctx} />}
+                {ctx && input.typ === "canopy" && <CanopyResults input={input} ctx={ctx} />}
+                {ctx && input.typ === "beams" && <BeamsResults input={input} ctx={ctx} />}
+                {ctx && input.typ === "tower" && <TowerResults input={input} ctx={ctx} />}
+                {ctx?.topo.rows && <TopoCard topo={ctx.topo} rows={ctx.topo.rows} />}
+                {ctx?.D && <DynamicCard D={ctx.D} />}
+                {ctx?.V && <VortexCard V={ctx.V} />}
                 <InfoBox>
-                    NTC 2018 §3.3. Zona dalla provincia (Tab. 3.3.I); v_b = v_b,0·c_a;
-                    v_r = v_b·c_r; q_r = ½·ρ·v_r² (ρ = 1,25 kg/m³); c_e(z) = k_r²·c_t·ln(z/z₀)·[7 + c_t·ln(z/z₀)]
-                    per z ≥ z_min (Tab. 3.3.II); p = q_r·c_e·c_p·c_d. La categoria di esposizione dipende
-                    da zona, classe di rugosità (Tab. 3.3.III), distanza dalla costa e altitudine (Fig. 3.3.2).
+                    NTC 2018 §3.3: v_b = v_b,0·c_a; v_r = v_b·c_r; q_r = ½·ρ·v_r² (ρ = 1,25 kg/m³);
+                    c_e(z) = k_r²·c_t·ln(z/z₀)·[7 + c_t·ln(z/z₀)] per z ≥ z_min; p = q_r·c_e·c_p·c_d; categoria di esposizione
+                    da Fig. 3.3.2. Coefficienti di pressione e di forza: Circolare 2019 §C3.3.8 (§C3.3.11 per il distacco di
+                    vortici). c_t e c_d secondo CNR-DT 207 R1/2018 (App. D e L; frequenza e smorzamento da App. I).
+                    I coefficienti di volte e cupole sono letture dei grafici della Circolare.
                 </InfoBox>
             </div>
 

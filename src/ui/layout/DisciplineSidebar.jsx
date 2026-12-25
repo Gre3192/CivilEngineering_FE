@@ -3,12 +3,15 @@
 // Sidebar generata dalla materia attiva: mostra le sezioni e i relativi
 // strumenti presi da src/config/disciplines.js.
 
-import { NavLink, Link } from "react-router-dom";
-import { ChevronLeft, ChevronRight, LayoutGrid } from "lucide-react";
-import { toolPath, disciplinePath, FALLBACK_ICON } from "../../config/disciplines";
+import { NavLink, Link, useLocation } from "react-router-dom";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { toolPath, FALLBACK_ICON, sidebarGroups } from "../../config/disciplines";
 
 export default function DisciplineSidebar({ discipline, isOpen, onToggle }) {
     const DisciplineIcon = discipline.icon || FALLBACK_ICON;
+    // la Struttura non è in sidebar: mentre è aperta resta evidenziato l'Elenco progetti
+    const { pathname } = useLocation();
+    const inProject = pathname.startsWith(toolPath(discipline.id, "struttura"));
 
     return (
         <aside
@@ -49,26 +52,7 @@ export default function DisciplineSidebar({ discipline, isOpen, onToggle }) {
 
             {/* Voci */}
             <nav className="flex-1 space-y-4 overflow-y-auto px-3 py-4">
-                {/* Panoramica materia */}
-                <NavLink
-                    to={disciplinePath(discipline.id)}
-                    end
-                    className={({ isActive }) => `
-                        flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition
-                        ${!isOpen ? "justify-center" : ""}
-                        ${
-                            isActive
-                                ? "bg-slate-900 text-white"
-                                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                        }
-                    `}
-                    title="Panoramica"
-                >
-                    <LayoutGrid size={18} className="shrink-0" />
-                    {isOpen && <span>Panoramica</span>}
-                </NavLink>
-
-                {discipline.sections.map((section) => (
+                {sidebarGroups(discipline).map((section) => (
                     <div key={section.title}>
                         {isOpen && (
                             <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">
@@ -84,7 +68,7 @@ export default function DisciplineSidebar({ discipline, isOpen, onToggle }) {
                                     <NavLink
                                         key={tool.id}
                                         to={toolPath(discipline.id, tool.id)}
-                                        className={({ isActive }) => `
+                                        className={({ isActive: active }) => { const isActive = active || (tool.id === "progetti" && inProject); return `
                                             group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition
                                             ${!isOpen ? "justify-center" : ""}
                                             ${
@@ -92,7 +76,7 @@ export default function DisciplineSidebar({ discipline, isOpen, onToggle }) {
                                                     ? `${discipline.accent.bg} ${discipline.accent.text}`
                                                     : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                                             }
-                                        `}
+                                        `; }}
                                         title={tool.name}
                                     >
                                         <Icon size={18} className="shrink-0" />

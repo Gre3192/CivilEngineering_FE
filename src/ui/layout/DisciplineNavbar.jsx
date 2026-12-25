@@ -6,6 +6,7 @@
 import { Link } from "react-router-dom";
 import { Menu, X, ChevronRight, Home } from "lucide-react";
 import { disciplinePath } from "../../config/disciplines";
+import ProjectMenu from "../../project/ProjectMenu";
 
 export default function DisciplineNavbar({
     discipline,
@@ -65,7 +66,8 @@ export default function DisciplineNavbar({
                 </div>
 
                 <div className="flex shrink-0 items-center gap-3">
-                    <div className="hidden text-right sm:block">
+                    <ProjectMenu />
+                    <div className="hidden text-right md:block">
                         <p className="text-sm font-semibold text-slate-800">
                             Gregorio
                         </p>

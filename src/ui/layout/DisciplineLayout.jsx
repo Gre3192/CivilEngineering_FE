@@ -19,7 +19,8 @@ export default function DisciplineLayout() {
     // useParams espone anche i parametri delle rotte figlie (toolId).
     const { disciplineId, toolId } = useParams();
     const { pathname } = useLocation();
-    const [isSidebarOpen, setIsSidebarOpen] = useState(isDesktop);
+    // la sidebar parte chiusa (su desktop resta la barra stretta con le icone)
+    const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
     // la pagina non scorre: scorre solo l'area del contenuto sotto la navbar
     // (la sua barra parte sotto la navigazione); ripristino uscendo dal layout
@@ -31,9 +32,12 @@ export default function DisciplineLayout() {
     }, []);
 
     // su schermi stretti la sidebar si chiude quando si cambia pagina
-    useEffect(() => {
+    // (confronto con il percorso precedente durante il render, senza effetto)
+    const [prevPath, setPrevPath] = useState(pathname);
+    if (prevPath !== pathname) {
+        setPrevPath(pathname);
         if (!isDesktop()) setIsSidebarOpen(false);
-    }, [pathname]);
+    }
 
     const discipline = getDiscipline(disciplineId);
 

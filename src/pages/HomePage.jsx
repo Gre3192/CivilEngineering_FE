@@ -11,13 +11,16 @@ import {
     countTools,
     FALLBACK_ICON,
 } from "../config/disciplines";
+import ProjectMenu from "../project/ProjectMenu";
 
 export default function HomePage() {
     const disciplines = getDisciplines();
 
     return (
         <div className="min-h-screen bg-slate-100">
-            <div className="page-enter mx-auto max-w-6xl px-6 py-14">
+            {/* progetto aperto (menu File) anche dalla home */}
+            <div className="flex justify-end px-6 pt-4"><ProjectMenu /></div>
+            <div className="page-enter mx-auto max-w-6xl px-6 pb-14 pt-6">
                 <header className="mb-12 text-center">
                     <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-900 text-white shadow-lg">
                         <Hammer size={26} />

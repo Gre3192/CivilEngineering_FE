@@ -142,6 +142,21 @@ export const DEFAULT_WIND_INPUT = {
     cp: 0.8, // coeff. di pressione
     cd: 1.0, // coeff. dinamico
     Tr: 50, // periodo di ritorno [anni]
+    // costruzione (Circolare 2019 §C3.3.8)
+    typ: "building",
+    Lx: 30, Ly: 15, h: 8, roofType: "duo", alpha: 15, alpha2: 30, f: 3, hp: 0, edge: "sharp",
+    spans: 3, multi: "a", dir: "0", A: 10,
+    intCase: "closed", domFace: "D", domRatio: 2, friction: "smooth",
+    cKind: "mono", cLx: 10, cLy: 6, ch: 4, cAlpha: 10, phi: 0, cSpans: 3, cDir: "0",
+    cirD: 12, cirH: 15, cirRoof: "none", cirF: 3,
+    bSp: 4, bS: 8, bN: 1, bz: 8, bDist: 2, bH: 1,
+    tMembers: "angle", tSection: "square", tDiag: false, tSp: 3, tz: 20,
+    // topografia (CNR-DT 207 App. D)
+    ctMode: "flat", relief: "slope", rH: 30, rLu: 120, rLd: 120, rx: 0,
+    // coefficiente dinamico (CNR-DT 207 App. L)
+    cdMode: "ntc", material: "rc", me: 0, nMode: "auto", n1: 1, xiMode: "auto", xi: 0.01, cdB: 10, cdH: 30,
+    // distacco di vortici (Circolare §C3.3.11)
+    vxOn: false, vxShape: "circle", vxB: 1, vxZ: 20, vxN: 1, vxM: 300, vxXi: 0.005,
 };
 
 export function windLoad(input) {
@@ -190,4 +205,13 @@ export function windLoad(input) {
         z0: tc.z0,
         zmin: tc.zmin,
     };
+}
+
+// coefficiente di ritorno c_r (NTC 2018 Eq. 3.3.3)
+export const returnCoeff = (Tr) => (Tr && Tr !== 50 && Tr > 1 ? 0.75 * Math.sqrt(1 - 0.2 * Math.log(-Math.log(1 - 1 / Tr))) : 1);
+export const terrainOf = (id) => TERRAIN_CATEGORIES.find((t) => t.id === id) || TERRAIN_CATEGORIES[1];
+// coefficiente di esposizione c_e(z) per una categoria e un c_t
+export function exposureAt(tc, z, ct = 1) {
+    const ln = Math.log(Math.max(z, tc.zmin) / tc.z0);
+    return tc.kr * tc.kr * ct * ln * (7 + ct * ln);
 }
